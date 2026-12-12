@@ -21,19 +21,10 @@ function loadTypes() {
 /* ===========================
   UTILITIES
 =========================== */
+// The API always returns types as an array; normalize entries defensively.
 function parseTypes(typesField) {
-  if (!typesField) return [];
-  if (Array.isArray(typesField)) return typesField.map(t => String(t).trim()).filter(Boolean);
-  
-  try {
-   const parsed = JSON.parse(typesField);
-   if (Array.isArray(parsed)) return parsed.map(t => String(t).trim()).filter(Boolean);
-  } catch (e) {}
-  // fallback: split on common delimiters
-  const str = String(typesField);
-  const parts = str.split(/[,\/|;]+/).map(s => s.trim()).filter(Boolean);
-  if (parts.length > 0) return parts;
-  return [];
+  if (!Array.isArray(typesField)) return [];
+  return typesField.map((t) => String(t).trim()).filter(Boolean);
 }
 
 /* ===========================
@@ -90,7 +81,6 @@ function loadPokemon() {
         card.className = 'pokedex-card';
 
         const typesArr = parseTypes(p.types);
-        const spriteUrl = `https://pokeapi.co/api/v2/pokemon/${p.id}`;
 
         card.innerHTML = `
               <img src="https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/${p.id}.png" alt="${p.name}" style="width:96px;height:96px;object-fit:contain;margin-bottom:8px;" loading="lazy" onerror="this.src='data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 width=%22100%22 height=%22100%22%3E%3Crect fill=%22%23ddd%22 width=%22100%22 height=%22100%22/%3E%3C/svg%3E'">
@@ -211,8 +201,8 @@ function renderDetail(p) {
         ${ (p.moves || []).slice(0,100).map(m => {
           const category = m.category || 'status';
           const categoryText = category.charAt(0).toUpperCase() + category.slice(1);
-          const power = m.power || '—';
-          const accuracy = m.accuracy ? m.accuracy : (m.accuracy === null ? '∞' : '—');
+          const power = m.power || '-';
+          const accuracy = m.accuracy ? m.accuracy : (m.accuracy === null ? '∞' : '-');
           const moveType = (m.type || 'normal').toLowerCase().replace(/\s+/g, '-');
           const moveCode = m.code || '';
           return `<tr>
@@ -287,8 +277,8 @@ function showMoveDetails(moveCode) {
     })
     .then(move => {
       const categoryText = (move.category || 'status').charAt(0).toUpperCase() + (move.category || 'status').slice(1);
-      const power = move.power || '—';
-      const accuracy = move.accuracy ? move.accuracy : (move.accuracy === null ? '∞' : '—');
+      const power = move.power || '-';
+      const accuracy = move.accuracy ? move.accuracy : (move.accuracy === null ? '∞' : '-');
       const moveType = (move.type || 'normal').toLowerCase().replace(/\s+/g, '-');
 
       title.textContent = move.name;

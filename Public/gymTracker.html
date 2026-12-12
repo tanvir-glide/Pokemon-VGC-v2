@@ -164,16 +164,7 @@
 </head>
 <body>
 
-<aside class="sidebar">
-  <h2 class="logo">Menu</h2>
-  <a href="homepage.html">Dashboard</a>
-  <a href="pokedex.html">Pokédex</a>
-  <a href="dmgCalcWeb.html">Calculator</a>
-  <a href="map.html">Map Viewer</a>
-  <a href="gymTracker.html">Gym Tracker</a>
-    <a href="team-builder.html">Team Builder</a>
-    <a href="admin.html">Admin</a>
-</aside>
+<aside class="sidebar"></aside>
 
 <div class="container">
     <h1>Gym & Elite Four Tracker</h1>
@@ -226,6 +217,7 @@
         </div>
     </div>
  </div>
+    <script src="js/common.js"></script>
 
 <script src="js/auth.js"></script>
 <script>
@@ -240,32 +232,61 @@ const regionSelect = document.getElementById('regionSelect');
 const gymTableBody = document.getElementById('gymTableBody');
 const eliteTableBody = document.getElementById('eliteTableBody');
 
-// Admin detection via logged-in user role; optional ?admin=1 fallback for UI
-const urlParams = new URLSearchParams(window.location.search);
-const currentUser = (typeof getCurrentUser === 'function') ? getCurrentUser() : null;
-const isAdmin = (currentUser && currentUser.role === 'admin') || urlParams.get('admin') === '1';
+// Admin features are gated on the logged-in user's role; the API enforces it.
+const isAdmin = getCurrentUser()?.role === 'admin';
 
 function formatYYYYMMDDToGB(dateVal) {
     if (!dateVal) return '-';
-    const s = typeof dateVal === 'string' ? dateVal : '';
-    const ymd = s.includes('T') ? s.split('T')[0] : s;
+    const ymd = typeof dateVal === 'string' ? dateVal.split('T')[0] : '';
     if (!/^\d{4}-\d{2}-\d{2}$/.test(ymd)) return '-';
     const [y, m, d] = ymd.split('-');
     const months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
     return `${d} ${months[parseInt(m) - 1]} ${y}`;
 }
 
+// Everything both tables need to display one progress entry.
+function progressBits(prog, statusLabels) {
+    const hasStarted = !!prog.start_date;
+    const isCompleted = !!prog.end_date;
+
+    let statusText = statusLabels.notStarted;
+    let statusClass = 'not-started';
+    if (hasStarted && !isCompleted) {
+        statusText = statusLabels.inProgress;
+        statusClass = 'in-progress';
+    } else if (isCompleted) {
+        statusText = statusLabels.completed;
+        statusClass = 'completed';
+    }
+
+    return {
+        hasStarted,
+        isCompleted,
+        statusText,
+        statusClass,
+        progressClass: isCompleted ? 'complete' : (hasStarted ? 'in-progress' : 'not-started'),
+        progressWidth: isCompleted ? '100%' : (hasStarted ? '45%' : '0%'),
+        duration: isCompleted && prog.duration_days ? `${prog.duration_days} days` : (hasStarted ? 'In progress' : '-'),
+        start: prog.start_date ? formatYYYYMMDDToGB(prog.start_date) : '-',
+        end: prog.end_date ? formatYYYYMMDDToGB(prog.end_date) : '-',
+        // Buttons shown in the status cell.
+        startButton: !hasStarted,
+        completeButton: hasStarted && !isCompleted,
+    };
+}
+
+const progressBar = (bits) => `
+    <div class="progress-bar">
+        <div class="progress-fill ${bits.progressClass}" style="width:${bits.progressWidth}"></div>
+    </div>`;
+
 window.addEventListener('load', async () => {
-    // Require login
     if (typeof isLoggedIn === 'function' && !isLoggedIn()) {
         window.location.href = 'login.html';
         return;
     }
-    await loadRegions();
-    await loadGyms();
-    await loadEliteFourMembers();
-    await loadUserProgress();
-    await loadEliteProgress();
+    await Promise.all([loadRegions(), loadGyms(), loadEliteFourMembers()]);
+    await Promise.all([loadUserProgress(), loadEliteProgress()]);
 
     if (regionSelect.options.length > 0) {
         regionSelect.value = regionSelect.options[0].value;
@@ -280,75 +301,44 @@ regionSelect.addEventListener('change', () => {
     renderEliteFourTable();
 });
 
-async function loadRegions() {
+async function fetchJson(url, authed = false) {
     try {
-        const res = await fetch(`${API_BASE}/api/regions`);
-        const regions = await res.json();
-        regions.forEach(r => {
-            const opt = document.createElement('option');
-            opt.value = r.region;
-            opt.textContent = r.region;
-            regionSelect.appendChild(opt);
-        });
+        const res = await (authed ? authFetch(url) : fetch(url));
+        return await res.json();
     } catch (e) {
-        console.error('Failed to load regions', e);
+        console.error(`Failed to load ${url}`, e);
+        return [];
     }
 }
 
-async function loadGyms() {
-    try {
-        const res = await fetch(`${API_BASE}/api/gyms`);
-        allGyms = await res.json();
-    } catch (e) {
-        console.error('Failed to load gyms', e);
-    }
-}
+const loadRegions = () => fetchJson(`${API_BASE}/api/regions`).then((regions) => {
+    regions.forEach((r) => {
+        const opt = document.createElement('option');
+        opt.value = r.region;
+        opt.textContent = r.region;
+        regionSelect.appendChild(opt);
+    });
+});
 
-async function loadEliteFourMembers() {
-    try {
-        const res = await fetch(`${API_BASE}/api/elite-four`);
-        allEliteFour = await res.json();
-    } catch (e) {
-        console.error('Failed to load elite four', e);
-    }
-}
+const loadGyms = async () => { allGyms = await fetchJson(`${API_BASE}/api/gyms`); };
+const loadEliteFourMembers = async () => { allEliteFour = await fetchJson(`${API_BASE}/api/elite-four`); };
 
-async function loadUserProgress() {
-    try {
-        const res = await authFetch(`${API_BASE}/api/user-progress`);
-        const progress = await res.json();
-        userProgress = {};
-        progress.forEach(p => {
-            userProgress[p.gym_id] = {
-                start_date: p.start_date,
-                end_date: p.end_date,
-                duration_days: p.duration_days
-            };
-        });
-        renderTable();
-        renderEliteFourTable();
-    } catch (e) {
-        console.error('Failed to load user progress', e);
-    }
-}
+const loadUserProgress = async () => {
+    userProgress = {};
+    (await fetchJson(`${API_BASE}/api/user-progress`, true)).forEach((p) => {
+        userProgress[p.gym_id] = p;
+    });
+    renderTable();
+    renderEliteFourTable();
+};
 
-async function loadEliteProgress() {
-    try {
-        const res = await authFetch(`${API_BASE}/api/user-elite-progress`);
-        const progress = await res.json();
-        eliteProgress = {};
-        progress.forEach(p => {
-            eliteProgress[p.region] = {
-                start_date: p.start_date,
-                end_date: p.end_date,
-                duration_days: p.duration_days
-            };
-        });
-        renderEliteFourTable();
-    } catch (e) {
-        console.error('Failed to load elite progress', e);
-    }
-}
+const loadEliteProgress = async () => {
+    eliteProgress = {};
+    (await fetchJson(`${API_BASE}/api/user-elite-progress`, true)).forEach((p) => {
+        eliteProgress[p.region] = p;
+    });
+    renderEliteFourTable();
+};
 
 function renderTable() {
     const selectedRegion = regionSelect.value;
@@ -361,8 +351,8 @@ function renderTable() {
         return;
     }
 
-    let filtered = allGyms.filter(g => g.region === selectedRegion);
-    filtered.sort((a,b) => a.gym_number - b.gym_number);
+    const filtered = allGyms.filter((g) => g.region === selectedRegion);
+    filtered.sort((a, b) => a.gym_number - b.gym_number);
 
     if (filtered.length === 0) {
         tbody.innerHTML = `<tr><td colspan="7" class="no-data">No gyms in this region</td></tr>`;
@@ -371,73 +361,33 @@ function renderTable() {
 
     let previousCompleted = true;
 
-    filtered.forEach(gym => {
-        const prog = userProgress[gym.id] || {};
-        const hasStarted = !!prog.start_date;
-        const isCompleted = !!prog.end_date;
+    filtered.forEach((gym) => {
+        const bits = progressBits(userProgress[gym.id] || {}, {
+            notStarted: 'Not Started', inProgress: 'In Progress', completed: 'Completed',
+        });
 
-        const duration = isCompleted && prog.duration_days 
-            ? `${prog.duration_days} days` 
-            : (hasStarted ? 'In progress' : '-');
-
-            const start = prog.start_date && prog.start_date !== '0000-00-00'
-                ? formatYYYYMMDDToGB(prog.start_date) : '-';
-
-            const end = prog.end_date && prog.end_date !== '0000-00-00'
-                ? formatYYYYMMDDToGB(prog.end_date) : '-';
-
+        // Gyms must be completed in order (gym 1 is always available).
         const canStart = previousCompleted || gym.gym_number === 1;
-        const canComplete = hasStarted && !isCompleted;
-
-        let statusText = 'Not Started';
-        let statusClass = 'not-started';
-        if (hasStarted && !isCompleted) {
-            statusText = 'In Progress';
-            statusClass = 'in-progress';
-        } else if (isCompleted) {
-            statusText = 'Completed';
-            statusClass = 'completed';
-        }
-
-        const progressClass = isCompleted ? 'complete' : (hasStarted ? 'in-progress' : 'not-started');
-        const progressWidth = isCompleted ? '100%' : (hasStarted ? '45%' : '0%');
+        previousCompleted = bits.isCompleted;
 
         const row = document.createElement('tr');
         row.innerHTML = `
             <td>${gym.gym_name}</td>
             <td>${gym.leader}</td>
-            <td>${duration}</td>
-            <td>${start}</td>
-            <td>${end}</td>
-            <td>
-                <div class="progress-bar">
-                    <div class="progress-fill ${progressClass}" style="width: ${progressWidth}"></div>
-                </div>
-            </td>
+            <td>${bits.duration}</td>
+            <td>${bits.start}</td>
+            <td>${bits.end}</td>
+            <td>${progressBar(bits)}</td>
             <td class="status-cell">
-                <span class="status-text ${statusClass}">${statusText}</span>
+                <span class="status-text ${bits.statusClass}">${bits.statusText}</span>
                 <div class="action-buttons">
-                    ${!hasStarted && canStart ? `
-                        <button class="start-btn" onclick="startGym(${gym.id})">
-                            Start Gym
-                        </button>
-                    ` : ''}
-                    ${canComplete ? `
-                        <button class="complete-btn" onclick="markAsCompleted(${gym.id})">
-                            Mark Complete
-                        </button>
-                    ` : ''}
-                    ${isAdmin && isCompleted ? `
-                        <button class="complete-btn" style="background:#6c757d" onclick="fixGymDate(${gym.id})">
-                            Fix Date
-                        </button>
-                    ` : ''}
+                    ${bits.startButton && canStart ? `<button class="start-btn" onclick="startGym(${gym.id})">Start Gym</button>` : ''}
+                    ${bits.completeButton ? `<button class="complete-btn" onclick="markAsCompleted(${gym.id})">Mark Complete</button>` : ''}
+                    ${isAdmin && bits.isCompleted ? `<button class="complete-btn" style="background:#6c757d" onclick="fixGymDate(${gym.id})">Fix Date</button>` : ''}
                 </div>
             </td>
         `;
         tbody.appendChild(row);
-
-        previousCompleted = isCompleted;
     });
 }
 
@@ -452,73 +402,34 @@ function renderEliteFourTable() {
         return;
     }
 
-    const members = allEliteFour.filter(m => m.region === selectedRegion);
+    const members = allEliteFour.filter((m) => m.region === selectedRegion);
     if (members.length === 0) {
         tbody.innerHTML = `<tr><td colspan="6" class="no-data">No Elite Four data for this region</td></tr>`;
         return;
     }
 
-    const prog = eliteProgress[selectedRegion] || {};
-    const hasStarted = !!prog.start_date;
-    const isCompleted = !!prog.end_date;
+    const bits = progressBits(eliteProgress[selectedRegion] || {}, {
+        notStarted: 'Not Attempted', inProgress: 'Challenging', completed: 'Defeated',
+    });
 
-    const duration = isCompleted && prog.duration_days 
-        ? `${prog.duration_days} days` 
-        : (hasStarted ? 'In progress' : '-');
-
-    const start = prog.start_date && prog.start_date !== '0000-00-00'
-        ? formatYYYYMMDDToGB(prog.start_date) : '-';
-
-    const end = prog.end_date && prog.end_date !== '0000-00-00'
-        ? formatYYYYMMDDToGB(prog.end_date) : '-';
-
-    const gymsInRegion = allGyms.filter(g => g.region === selectedRegion);
-    const completedGymsCount = gymsInRegion.filter(g => userProgress[g.id]?.end_date).length;
+    const gymsInRegion = allGyms.filter((g) => g.region === selectedRegion);
+    const completedGymsCount = gymsInRegion.filter((g) => userProgress[g.id]?.end_date).length;
     const canStartElite = gymsInRegion.length >= 8 && completedGymsCount === 8;
 
-    const progressClass = isCompleted ? 'complete' : (hasStarted ? 'in-progress' : 'not-started');
-    const progressWidth = isCompleted ? '100%' : (hasStarted ? '45%' : '0%');
-
-    let statusText = 'Not Attempted';
-    let statusClass = 'not-started';
-    if (hasStarted && !isCompleted) {
-        statusText = 'Challenging';
-        statusClass = 'in-progress';
-    } else if (isCompleted) {
-        statusText = 'Defeated';
-        statusClass = 'completed';
-    }
-
-    members.forEach(member => {
+    members.forEach((member) => {
         const row = document.createElement('tr');
         row.innerHTML = `
             <td>${member.name}</td>
-            <td>${duration}</td>
-            <td>${start}</td>
-            <td>${end}</td>
-            <td>
-                <div class="progress-bar">
-                    <div class="progress-fill ${progressClass}" style="width:${progressWidth}"></div>
-                </div>
-            </td>
+            <td>${bits.duration}</td>
+            <td>${bits.start}</td>
+            <td>${bits.end}</td>
+            <td>${progressBar(bits)}</td>
             <td class="status-cell">
-                <span class="status-text ${statusClass}">${statusText}</span>
+                <span class="status-text ${bits.statusClass}">${bits.statusText}</span>
                 <div class="action-buttons">
-                    ${!hasStarted && canStartElite ? `
-                        <button class="start-btn" onclick="startEliteFour('${selectedRegion}')">
-                            Challenge Elite Four
-                        </button>
-                    ` : ''}
-                    ${hasStarted && !isCompleted ? `
-                        <button class="complete-btn" onclick="completeEliteFour('${selectedRegion}')">
-                            Defeat Elite Four
-                        </button>
-                    ` : ''}
-                    ${isAdmin && isCompleted ? `
-                        <button class="complete-btn" style="background:#6c757d" onclick="fixEliteDate('${selectedRegion}')">
-                            Fix Date
-                        </button>
-                    ` : ''}
+                    ${bits.startButton && canStartElite ? `<button class="start-btn" onclick="startEliteFour('${selectedRegion}')">Challenge Elite Four</button>` : ''}
+                    ${bits.completeButton ? `<button class="complete-btn" onclick="completeEliteFour('${selectedRegion}')">Defeat Elite Four</button>` : ''}
+                    ${isAdmin && bits.isCompleted ? `<button class="complete-btn" style="background:#6c757d" onclick="fixEliteDate('${selectedRegion}')">Fix Date</button>` : ''}
                 </div>
             </td>
         `;
@@ -526,156 +437,48 @@ function renderEliteFourTable() {
     });
 }
 
-async function startGym(gymId) {
-    if (!confirm("Start this gym now?")) return;
-
+// Shared POST helper for the action buttons below.
+async function postAction(url, body, confirmMsg, reload) {
+    if (confirmMsg && !confirm(confirmMsg)) return;
     try {
-        const res = await authFetch(`${API_BASE}/api/start-gym`, {
+        const res = await authFetch(`${API_BASE}${url}`, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ gym_id: gymId })
+            body: JSON.stringify(body)
         });
-
         if (res.ok) {
-            await loadUserProgress();
+            await reload();
         } else {
             const data = await res.json();
-            alert(data.error || "Couldn't start gym");
+            alert(data.error || 'Request failed');
         }
     } catch (e) {
-        alert("Error connecting to server");
+        alert('Error connecting to server');
     }
 }
 
-async function markAsCompleted(gymId) {
-    if (!confirm("Mark this gym as completed today?")) return;
+const startGym = (gymId) =>
+    postAction('/api/start-gym', { gym_id: gymId }, 'Start this gym now?', loadUserProgress);
 
-    try {
-        // Get user's local date (YYYY-MM-DD)
-        const today = new Date();
-        const yyyy = today.getFullYear();
-        const mm = String(today.getMonth() + 1).padStart(2, '0');
-        const dd = String(today.getDate()).padStart(2, '0');
-        const endDate = `${yyyy}-${mm}-${dd}`;
+// The user's local date is sent so the server records *their* "today".
+const markAsCompleted = (gymId) =>
+    postAction('/api/mark-gym-complete', { gym_id: gymId, end_date: localISODate() }, 'Mark this gym as completed today?', loadUserProgress);
 
-        const res = await authFetch(`${API_BASE}/api/mark-gym-complete`, {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ gym_id: gymId, end_date: endDate })
-        });
+const startEliteFour = (region) =>
+    postAction('/api/start-elite-four', { region }, `Start challenging the Elite Four of ${region}?`, loadEliteProgress);
 
-        if (res.ok) {
-            await loadUserProgress();
-        } else {
-            const data = await res.json();
-            alert(`Failed: ${data.error || 'Unknown error'}`);
-        }
-    } catch (e) {
-        alert("Connection error");
-    }
-}
+const completeEliteFour = (region) =>
+    postAction('/api/complete-elite-four', { region, end_date: localISODate() }, `Defeat the entire Elite Four of ${region} today?`, loadEliteProgress);
 
-async function startEliteFour(region) {
-    if (!confirm(`Start challenging the Elite Four of ${region}?`)) return;
-
-    try {
-        const res = await authFetch(`${API_BASE}/api/start-elite-four`, {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ region })
-        });
-
-        if (res.ok) {
-            await loadEliteProgress();
-        } else {
-            const data = await res.json();
-            alert(data.error || "Couldn't start Elite Four challenge");
-        }
-    } catch (e) {
-        alert("Connection error");
-    }
-}
-
-async function completeEliteFour(region) {
-    if (!confirm(`Defeat the entire Elite Four of ${region} today?`)) return;
-
-    try {
-        // Get user's local date (YYYY-MM-DD)
-        const today = new Date();
-        const yyyy = today.getFullYear();
-        const mm = String(today.getMonth() + 1).padStart(2, '0');
-        const dd = String(today.getDate()).padStart(2, '0');
-        const endDate = `${yyyy}-${mm}-${dd}`;
-
-        const res = await authFetch(`${API_BASE}/api/complete-elite-four`, {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ region, end_date: endDate })
-        });
-
-        if (res.ok) {
-            await loadEliteProgress();
-        } else {
-            alert("Failed to mark Elite Four as defeated");
-        }
-    } catch (e) {
-        alert("Connection error");
-    }
-}
-
-async function fixGymDate(gymId) {
+const fixGymDate = (gymId) => {
     if (!isAdmin) return;
-    if (!confirm("Fix this gym's completion date to today?")) return;
-    try {
-        // Get user's local date (YYYY-MM-DD)
-        const today = new Date();
-        const yyyy = today.getFullYear();
-        const mm = String(today.getMonth() + 1).padStart(2, '0');
-        const dd = String(today.getDate()).padStart(2, '0');
-        const endDate = `${yyyy}-${mm}-${dd}`;
+    postAction('/api/admin/fix-gym-end-date', { gym_id: gymId, user_id: getCurrentUser().id, end_date: localISODate() }, "Fix this gym's completion date to today?", loadUserProgress);
+};
 
-        const res = await authFetch(`${API_BASE}/api/admin/fix-gym-end-date`, {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ gym_id: gymId, end_date: endDate })
-        });
-        if (res.ok) {
-            await loadUserProgress();
-        } else {
-            const data = await res.json();
-            alert(data.error || 'Failed to fix date');
-        }
-    } catch (e) {
-        alert('Connection error');
-    }
-}
-
-async function fixEliteDate(region) {
+const fixEliteDate = (region) => {
     if (!isAdmin) return;
-    if (!confirm(`Fix Elite Four completion date for ${region} to today?`)) return;
-    try {
-        // Get user's local date (YYYY-MM-DD)
-        const today = new Date();
-        const yyyy = today.getFullYear();
-        const mm = String(today.getMonth() + 1).padStart(2, '0');
-        const dd = String(today.getDate()).padStart(2, '0');
-        const endDate = `${yyyy}-${mm}-${dd}`;
-
-        const res = await authFetch(`${API_BASE}/api/admin/fix-elite-end-date`, {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ region, end_date: endDate })
-        });
-        if (res.ok) {
-            await loadEliteProgress();
-        } else {
-            const data = await res.json();
-            alert(data.error || 'Failed to fix date');
-        }
-    } catch (e) {
-        alert('Connection error');
-    }
-}
+    postAction('/api/admin/fix-elite-end-date', { region, user_id: getCurrentUser().id, end_date: localISODate() }, `Fix Elite Four completion date for ${region} to today?`, loadEliteProgress);
+};
 </script>
 </body>
 </html>

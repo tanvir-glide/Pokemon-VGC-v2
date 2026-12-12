@@ -1,6 +1,6 @@
 -- Inferred schema for the PokemonVGC app (structure only, no data).
 -- If you have a real dump of the PokemonVGC database, drop the .sql file
--- into db/init/ and remove this file (or keep it — CREATE TABLE IF NOT EXISTS
+-- into db/init/ and remove this file (or keep it - CREATE TABLE IF NOT EXISTS
 -- is used throughout, so a dump loaded after it will take precedence).
 
 USE PokemonVGC;
@@ -144,7 +144,8 @@ CREATE TABLE IF NOT EXISTS team_pokemon (
   level INT,
   gender VARCHAR(10),
   shiny TINYINT DEFAULT 0,
-  INDEX idx_tp_team (team_id)
+  INDEX idx_tp_team (team_id),
+  FOREIGN KEY (team_id) REFERENCES teams(id) ON DELETE CASCADE
 );
 
 CREATE TABLE IF NOT EXISTS team_pokemon_moves (
@@ -152,17 +153,20 @@ CREATE TABLE IF NOT EXISTS team_pokemon_moves (
   team_pokemon_id INT NOT NULL,
   move_code VARCHAR(50) NOT NULL,
   slot INT,
-  INDEX idx_tpm_tp (team_pokemon_id)
+  INDEX idx_tpm_tp (team_pokemon_id),
+  FOREIGN KEY (team_pokemon_id) REFERENCES team_pokemon(id) ON DELETE CASCADE
 );
 
 CREATE TABLE IF NOT EXISTS team_pokemon_evs (
   team_pokemon_id INT PRIMARY KEY,
-  hp INT, atk INT, def INT, spa INT, spd INT, spe INT
+  hp INT, atk INT, def INT, spa INT, spd INT, spe INT,
+  FOREIGN KEY (team_pokemon_id) REFERENCES team_pokemon(id) ON DELETE CASCADE
 );
 
 CREATE TABLE IF NOT EXISTS team_pokemon_ivs (
   team_pokemon_id INT PRIMARY KEY,
-  hp INT, atk INT, def INT, spa INT, spd INT, spe INT
+  hp INT, atk INT, def INT, spa INT, spd INT, spe INT,
+  FOREIGN KEY (team_pokemon_id) REFERENCES team_pokemon(id) ON DELETE CASCADE
 );
 
 CREATE TABLE IF NOT EXISTS items (

@@ -68,28 +68,6 @@ document.getElementById('registerBtn')?.addEventListener('click', async () => {
   }
 });
 
-let logoutTimer = null;
-
-function getTokenExpiryMs(token) {
-  try {
-    const payload = JSON.parse(atob((token || '').split('.')[1] || ''));
-    return payload.exp ? payload.exp * 1000 : null;
-  } catch (e) {
-    return null;
-  }
-}
-
-function scheduleLogoutOnExpiry(token) {
-  if (logoutTimer) {
-    clearTimeout(logoutTimer);
-    logoutTimer = null;
-  }
-  const expMs = getTokenExpiryMs(token);
-  if (!expMs) return;
-  const delay = Math.max(expMs - Date.now(), 0);
-  logoutTimer = setTimeout(() => logout(), delay);
-}
-
 // Login
 document.getElementById('loginBtn')?.addEventListener('click', async () => {
   clearMessages();
@@ -119,7 +97,6 @@ document.getElementById('loginBtn')?.addEventListener('click', async () => {
     localStorage.setItem('accessToken', data.accessToken);
     localStorage.setItem('refreshToken', data.refreshToken);
     localStorage.setItem('user', JSON.stringify(data.user));
-    scheduleLogoutOnExpiry(data.accessToken);
 
     successEl.textContent = 'Login successful! Redirecting...';
     setTimeout(() => {
@@ -133,10 +110,6 @@ document.getElementById('loginBtn')?.addEventListener('click', async () => {
 
 // Logout function (call from other pages)
 function logout() {
-  if (logoutTimer) {
-    clearTimeout(logoutTimer);
-    logoutTimer = null;
-  }
   const refreshToken = localStorage.getItem('refreshToken');
   if (refreshToken) {
     fetch(`${API_URL}/auth/logout`, {
@@ -162,45 +135,52 @@ function getCurrentUser() {
   return userStr ? JSON.parse(userStr) : null;
 }
 
-// Helper to make authenticated requests
-async function authFetch(url, options = {}) {
-  let accessToken = localStorage.getItem('accessToken');
-  
-  options.headers = {
-    ...options.headers,
-    'Authorization': `Bearer ${accessToken}`
-  };
+// Exchange the refresh token for a new token pair. Only one refresh runs at a
+// time: because the server rotates (deletes) refresh tokens on use, parallel
+// refreshes would invalidate each other and spuriously log the user out.
+let refreshPromise = null;
 
-  let res = await fetch(url, options);
+function refreshAccessToken() {
+  if (!refreshPromise) {
+    refreshPromise = (async () => {
+      const refreshToken = localStorage.getItem('refreshToken');
+      if (!refreshToken) throw new Error('Session expired');
 
-  // If 401, try refreshing token
-  if (res.status === 401) {
-    const refreshToken = localStorage.getItem('refreshToken');
-    if (!refreshToken) {
-      logout();
-      throw new Error('Session expired');
-    }
+      const res = await fetch(`${API_URL}/auth/refresh`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ refreshToken })
+      });
+      if (!res.ok) throw new Error('Session expired');
 
-    const refreshRes = await fetch(`${API_URL}/auth/refresh`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ refreshToken })
+      const data = await res.json();
+      localStorage.setItem('accessToken', data.accessToken);
+      localStorage.setItem('refreshToken', data.refreshToken);
+      return data.accessToken;
+    })().finally(() => {
+      refreshPromise = null;
     });
+  }
+  return refreshPromise;
+}
 
-    if (!refreshRes.ok) {
+// Helper to make authenticated requests. On a 401 the access token is
+// refreshed once (sharing any in-flight refresh) and the request retried.
+async function authFetch(url, options = {}) {
+  const doFetch = (token) => fetch(url, {
+    ...options,
+    headers: { ...options.headers, 'Authorization': `Bearer ${token}` }
+  });
+
+  let res = await doFetch(localStorage.getItem('accessToken'));
+
+  if (res.status === 401) {
+    try {
+      res = await doFetch(await refreshAccessToken());
+    } catch (e) {
       logout();
       throw new Error('Session expired');
     }
-
-    const refreshData = await refreshRes.json();
-    localStorage.setItem('accessToken', refreshData.accessToken);
-    localStorage.setItem('refreshToken', refreshData.refreshToken);
-    scheduleLogoutOnExpiry(refreshData.accessToken);
-
-    // Retry original request with new token
-    options.headers['Authorization'] = `Bearer ${refreshData.accessToken}`;
-    res = await fetch(url, options);
-
     if (res.status === 401) {
       logout();
       throw new Error('Session expired');
@@ -209,9 +189,3 @@ async function authFetch(url, options = {}) {
 
   return res;
 }
-
-// Start watcher on load if token exists
-(() => {
-  const existing = localStorage.getItem('accessToken');
-  if (existing) scheduleLogoutOnExpiry(existing);
-})();

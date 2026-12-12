@@ -8,16 +8,7 @@
 <body>
 
   <!-- Sidebar -->
-  <aside class="sidebar">
-    <h2 class="logo">Menu</h2>
-    <a href="pokedex.html">Pokédex Browser</a>
-    <a href="dmgCalcWeb.html">Damage Calculator</a>
-    <a href="map.html">Map Viewer</a>
-    <a href="gymTracker.html">Gym Tracker</a>
-    <a href="team-builder.html">Team Builder</a>
-    <a href="admin.html">Admin</a>
-    <a href="login.html" id="authLink">Login</a>
-  </aside>
+  <aside class="sidebar"></aside>
 
   <!-- Main -->
   <main class="main">
@@ -49,28 +40,20 @@
       <div id="results" class="results"></div>
     </section>
   </main>
+    <script src="js/common.js"></script>
 
   <script src="js/auth.js"></script>
   <script src="js/script.js"></script>
   <script>
     // Display username if logged in
     window.addEventListener('DOMContentLoaded', () => {
+      // Login/logout link is handled by js/common.js.
       const user = getCurrentUser();
-      const authLink = document.getElementById('authLink');
-      
       if (user && user.name) {
         document.querySelector('.user').textContent = user.name;
-        // Populate user info card
         document.getElementById('userName').textContent = user.name || '-';
         document.getElementById('userEmail').textContent = user.email || '-';
         document.getElementById('userRole').textContent = user.role || '-';
-        // Change login link to logout
-        authLink.textContent = 'Logout';
-        authLink.href = '#';
-        authLink.addEventListener('click', (e) => {
-          e.preventDefault();
-          logout();
-        });
       }
 
       // Add Enter key trigger for search

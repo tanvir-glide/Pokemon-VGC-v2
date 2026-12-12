@@ -776,3 +776,42 @@ input:focus {
   font-size: 15px;
   font-weight: 500;
 }
+/* ===========================
+   TOAST NOTIFICATIONS (js/common.js)
+=========================== */
+.toast-container {
+  position: fixed;
+  top: 20px;
+  right: 20px;
+  z-index: 2000;
+}
+
+.toast {
+  background: linear-gradient(135deg, #2a2a3a 0%, #1f1f2e 100%);
+  color: white;
+  padding: 15px 20px;
+  margin-bottom: 10px;
+  border-radius: 10px;
+  border-left: 5px solid #ffd84d;
+  box-shadow: 0 5px 20px rgba(0,0,0,0.4);
+  animation: slideInRight 0.3s ease-out;
+  min-width: 300px;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.toast.success { border-left-color: #4CAF50; background: linear-gradient(135deg, #1e3a1f 0%, #2d5f33 100%); }
+.toast.error   { border-left-color: #f44336; background: linear-gradient(135deg, #3a1e1e 0%, #5f2d2d 100%); }
+.toast.warning { border-left-color: #ff9800; background: linear-gradient(135deg, #3a2a1e 0%, #5f4d2d 100%); }
+
+@keyframes slideInRight {
+  from { transform: translateX(400px); opacity: 0; }
+  to   { transform: translateX(0); opacity: 1; }
+}
+@keyframes slideOutRight {
+  from { transform: translateX(0); opacity: 1; }
+  to   { transform: translateX(400px); opacity: 0; }
+}
+
+.toast.removing { animation: slideOutRight 0.3s ease-out forwards; }

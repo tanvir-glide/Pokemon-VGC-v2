@@ -15,6 +15,7 @@ Then open **http://localhost:3000**; the site (homepage, Pokédex, team builder,
 
 - The MySQL container auto-creates the `PokemonVGC` database and applies any `.sql` files found in [`db/init/`](db/init) **on first start** (data is kept in the `db_data` volume afterwards).
 - The repo ships a schema-only dump (`db/init/01-schema.sql`) inferred from the code. If you have a full dump of the real database (Pokémon, moves, gyms, etc.), drop the `.sql` file into `db/init/` and run `docker compose down -v && docker compose up --build` so it loads into a fresh volume.
+- **Schema changes only apply to fresh volumes.** Because the init SQL runs on first start only, run `docker compose down -v && docker compose up --build` after pulling changes that touch `db/init/` (e.g. the foreign keys on the `teams` chain).
 - MySQL is reachable on your machine at `localhost:3310` (user `root`, password from `.env`) for inspecting data.
 
 Useful commands:
@@ -35,3 +36,23 @@ cd backend
 npm install
 npm start
 ```
+
+## Backend layout
+
+```
+backend/
+  server.js                 # app setup, static files, error middleware
+  db.js                     # mysql2/promise pool + waitForDatabase
+  auth.js                   # JWT signing, authMiddleware, requireRole
+  players.js                # ensurePlayer helper (player row per user)
+  routes/
+    authRoutes.js           # register / login / refresh / logout
+    pokemonRoutes.js        # pokedex, search, types, moves, items, natures
+    dmgcalcRoutes.js        # damage calculator
+    progressRoutes.js       # gyms, Elite Four, progress + admin date fixes
+    teamRoutes.js           # team save/load/list/delete (transactional)
+    favoriteRoutes.js       # favourite Pokémon
+    adminRoutes.js          # user list, role management
+```
+
+The frontend shares `Public/js/common.js` (sidebar, toasts, date helper) and `Public/js/auth.js` (tokens, `authFetch` with single-flight refresh) across all pages.
